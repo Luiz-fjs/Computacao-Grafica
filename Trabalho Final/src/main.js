@@ -132,19 +132,18 @@ function toggleUvChecker() {
 const CAMERA_POSES = {
     firstHalf: {
         label: "1st half",
-        position: new THREE.Vector3(0, 11, 11.5),
+        position: new THREE.Vector3(0, 13.4, 8.4),
         target: new THREE.Vector3(0, -0.5, 0.4),
         fov: 50,
     },
     secondHalf: {
         label: "2nd half (mirrored)",
-        position: new THREE.Vector3(0, 11, -11.5),
+        position: new THREE.Vector3(0, 13.4, -8.4),
         target: new THREE.Vector3(0, -0.5, -0.4),
         fov: 50,
     },
     topDown: {
         label: "2D power-up (top view)",
-        // O pequeno deslocamento em Z mantém a orientação de tela do tempo atual
         position: new THREE.Vector3(0, 17, 0.01),
         target: new THREE.Vector3(0, 0, 0),
         fov: 45,

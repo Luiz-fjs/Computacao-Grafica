@@ -25,7 +25,7 @@ const GRASS_TILE_SIZE = 2;
 export const TABLE = {
     fieldLength: 12,
     fieldWidth: 7,
-    wallHeight: 1.4,
+    wallHeight: 1.15,
     wallThickness: 0.3,
     goalWidth: 2.2,
     goalHeight: 0.85,
