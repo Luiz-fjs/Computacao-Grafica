@@ -11,7 +11,14 @@ export const BALL_PHYSICS = {
     kickSpeed: 10, // velocidade de um chute perfeito com a bola normal
     minKickAngularVelocity: 3, // rad/s para o contato contar como chute
     maxFootSpeed: 14, // velocidade do pé no auge do chute (normaliza a força)
+    spinKickMultiplier: 1.7, // roletão: chute mais forte que o normal
+    spinMaxSpeed: 22, // teto de velocidade logo após um roletão
+    maxRotationStep: 0.3, // rad de giro da haste por subpasso (não "pular" a bola)
 };
+
+// Teto de velocidade atual: sobe no roletão e desce junto com a bola
+// conforme ela perde velocidade, até voltar ao maxSpeed normal
+let speedLimit = BALL_PHYSICS.maxSpeed;
 
 // Área que o boneco ocupa na altura da bola (pernas + chuteiras), no plano XZ
 const PLAYER_FOOTPRINT = {
@@ -88,7 +95,10 @@ function collideWithPlayers(ball, velocity, rodLines) {
                 const centerFactor = 1 - Math.min(Math.abs(dz) / maxOffset, 1);
                 const strength = 0.3 + 0.7 * centerFactor;
                 const swing = Math.min(Math.abs(contact.footVelocityX) / BALL_PHYSICS.maxFootSpeed, 1);
-                const speed = BALL_PHYSICS.kickSpeed * strength * (0.5 + 0.5 * swing) / Math.sqrt(mass);
+                const isSpin = data.spinTime >= 0;
+                const power = isSpin ? BALL_PHYSICS.spinKickMultiplier : 1;
+                const speed = BALL_PHYSICS.kickSpeed * power * strength * (0.5 + 0.5 * swing) / Math.sqrt(mass);
+                if (isSpin) speedLimit = BALL_PHYSICS.spinMaxSpeed;
 
                 const deflection = Math.sign(dz) * (1 - centerFactor) * 0.9;
                 velocity.set(direction, 0, deflection).normalize().multiplyScalar(speed);
@@ -139,13 +149,14 @@ function collideWithWalls(ball, velocity, onGoal) {
 // Garante velocidade mínima (nunca zero) e máxima
 function clampSpeed(velocity) {
     const speed = velocity.length();
+    speedLimit = Math.max(BALL_PHYSICS.maxSpeed, Math.min(speedLimit, speed));
     if (speed < 1e-4) {
         const angle = Math.random() * Math.PI * 2;
         velocity.set(Math.cos(angle), 0, Math.sin(angle)).multiplyScalar(BALL_PHYSICS.minSpeed);
     } else if (speed < BALL_PHYSICS.minSpeed) {
         velocity.multiplyScalar(BALL_PHYSICS.minSpeed / speed);
-    } else if (speed > BALL_PHYSICS.maxSpeed) {
-        velocity.multiplyScalar(BALL_PHYSICS.maxSpeed / speed);
+    } else if (speed > speedLimit) {
+        velocity.multiplyScalar(speedLimit / speed);
     }
 }
 
@@ -176,18 +187,44 @@ function rollBall(ball, radius) {
     ball.quaternion.premultiply(rollRotation);
 }
 
+// A haste gira bastante num frame durante o roletão: em cada subpasso a
+// rotação é interpolada entre o frame anterior e o atual, para o pé passar
+// por todas as posições intermediárias e não atravessar a bola.
+const targetRotations = [];
+
+function rotationSteps(rodLines) {
+    let maxDelta = 0;
+    rodLines.forEach((line, i) => {
+        targetRotations[i] = line.rotation.z;
+        maxDelta = Math.max(maxDelta, Math.abs(line.rotation.z - line.userData.previousRotation));
+    });
+    return Math.ceil(maxDelta / BALL_PHYSICS.maxRotationStep);
+}
+
+function setRodRotations(rodLines, t) {
+    rodLines.forEach((line, i) => {
+        const previous = line.userData.previousRotation;
+        line.rotation.z = previous + (targetRotations[i] - previous) * t;
+    });
+}
+
 export function updateBall(ball, velocity, rodLines, dt, onGoal) {
     const { radius, friction } = ball.userData;
-    const steps = Math.min(8, Math.max(1, Math.ceil((velocity.length() * dt) / (radius * 0.5))));
+    const ballSteps = Math.ceil((velocity.length() * dt) / (radius * 0.5));
+    const steps = Math.min(16, Math.max(1, ballSteps, rotationSteps(rodLines)));
     const stepDt = dt / steps;
 
     for (let i = 0; i < steps; i++) {
+        setRodRotations(rodLines, (i + 1) / steps);
         startPosition.copy(ball.position);
         ball.position.addScaledVector(velocity, stepDt);
         velocity.multiplyScalar(Math.exp(-friction * 0.5 * stepDt));
 
         collideWithPlayers(ball, velocity, rodLines);
-        if (collideWithWalls(ball, velocity, onGoal)) return;
+        if (collideWithWalls(ball, velocity, onGoal)) {
+            setRodRotations(rodLines, 1);
+            return;
+        }
         clampSpeed(velocity);
 
         // Gira pelo deslocamento real deste subpasso (já com colisões)

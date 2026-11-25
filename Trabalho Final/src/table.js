@@ -398,7 +398,8 @@ function createRodLine(line, metalMaterial, blackPlastic) {
         minZ: -travel,
         maxZ: travel,
         kickTime: -1,
-        // Velocidades da haste (angular e de deslize), usadas na colisão
+        spinTime: -1,
+        previousRotation: 0,
         angularVelocity: 0,
         slideVelocity: 0,
     };

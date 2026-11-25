@@ -7,6 +7,7 @@ import { loadWoodTextures, createUvCheckerTexture } from "./textures.js";
 import { updateBall } from "./physics.js";
 import { createPowerUp, updatePowerUp } from "./powerup.js";
 import * as scoreboard from "./scoreboard.js";
+import { createStaminaBars, setStaminaSides, regenerateStamina, trySpendStamina, resetStamina } from "./stamina.js";
 
 // ==================================================
 // RENDERER + SCENE
@@ -345,6 +346,7 @@ function startHalf(half) {
     match.clock = HALF_DURATION;
     match.powerUpTime = 0;
     setCameraPose(halfPose(half));
+    setStaminaSides(half);
     updateHud();
 }
 
@@ -479,6 +481,7 @@ function newMatch() {
     match.score.red = 0;
     match.score.blue = 0;
     updateScoreCounters();
+    resetStamina();
 
     const cameraOnSecondHalfSide = match.half === 2;
     startHalf(1);
@@ -518,8 +521,8 @@ function updateMatch(dt) {
 // ==================================================
 // INPUT
 // As duas hastes de cada time se movem juntas.
-//   Vermelho: W/S desliza, C chuta
-//   Azul:     ↑/↓ desliza, J chuta
+//   Vermelho: W/S desliza, C chuta, V roletão
+//   Azul:     ↑/↓ desliza, J chuta, K roletão
 // "Para cima" é relativo à tela: no 2º tempo a câmera inverte o eixo Z.
 // ==================================================
 
@@ -530,8 +533,15 @@ const teamLines = {
 };
 
 const CONTROLS = {
-    red: { up: "w", down: "s", kick: "c" },
-    blue: { up: "arrowup", down: "arrowdown", kick: "j" },
+    red: { up: "w", down: "s", kick: "c", spin: "v" },
+    blue: { up: "arrowup", down: "arrowdown", kick: "j", spin: "k" },
+};
+
+// Roletão: a haste dá voltas completas para frente, rápido no começo e
+// desacelerando até parar na posição de repouso (múltiplo de 2π)
+const SPIN = {
+    turns: 3,
+    duration: 0.9, // segundos
 };
 
 // Hastes respondem com a bola em jogo e na pausa curta do gol
@@ -541,7 +551,19 @@ function rodsActive() {
 
 function kick(team) {
     teamLines[team].forEach((line) => {
-        if (line.userData.kickTime < 0) line.userData.kickTime = 0;
+        const data = line.userData;
+        if (data.kickTime < 0 && data.spinTime < 0) data.kickTime = 0;
+    });
+}
+
+// Gasta uma divisão da barra; não acumula roletão sobre roletão
+function spin(team) {
+    const lines = teamLines[team];
+    if (lines.some((line) => line.userData.spinTime >= 0)) return;
+    if (!trySpendStamina(team)) return;
+    lines.forEach((line) => {
+        line.userData.kickTime = -1;
+        line.userData.spinTime = 0;
     });
 }
 
@@ -553,6 +575,8 @@ window.addEventListener("keydown", (event) => {
     if (rodsActive()) {
         if (key === CONTROLS.red.kick) kick("red");
         if (key === CONTROLS.blue.kick) kick("blue");
+        if (key === CONTROLS.red.spin && !event.repeat) spin("red");
+        if (key === CONTROLS.blue.spin && !event.repeat) spin("blue");
     }
 
     // Teclas 1–6: liga/desliga cada fonte de luz
@@ -659,19 +683,36 @@ function animate() {
         if (match.powerUpTime <= 0) endPowerUp();
     }
 
-    if (rodsActive()) updateRods(dt);
+    if (rodsActive()) {
+        updateRods(dt);
+        regenerateStamina(dt);
+    }
 
     rodLines.forEach((line) => {
         const data = line.userData;
         const direction = data.team === "red" ? 1 : -1;
         const previousRotation = line.rotation.z;
+        data.previousRotation = previousRotation;
 
-        if (data.kickTime >= 0) {
+        if (data.spinTime >= 0) {
+            data.spinTime += dt;
+            const t = Math.min(data.spinTime / SPIN.duration, 1);
+            const eased = 1 - (1 - t) * (1 - t); // ease-out: começa veloz e freia
+            line.rotation.z = direction * SPIN.turns * Math.PI * 2 * eased;
+        } else if (data.kickTime >= 0) {
             data.kickTime += dt;
             line.rotation.z = direction * kickAngle(data.kickTime);
             if (data.kickTime > 0.5) data.kickTime = -1;
         }
         data.angularVelocity = (line.rotation.z - previousRotation) / dt;
+
+        // Fim do roletão: volta o ângulo para 0 (mesma pose visual) e desloca
+        // a rotação anterior junto, para a física não ver um giro para trás
+        if (data.spinTime >= SPIN.duration) {
+            data.spinTime = -1;
+            data.previousRotation -= line.rotation.z;
+            line.rotation.z = 0;
+        }
 
         // Pequena animação ociosa: braços balançando e cabeça olhando ao redor
         data.players.forEach((player, i) => {
@@ -705,6 +746,7 @@ function animate() {
 // ==================================================
 
 placeBalls();
+createStaminaBars({ label: "Roletão", keys: { red: "V", blue: "K" } });
 setCameraPose("firstHalf", true);
 scoreboard.setTeamNames(TEAM_NAMES);
 updateScoreCounters();

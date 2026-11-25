@@ -111,6 +111,59 @@
             60% { transform: scale(0.95); opacity: 1; }
             100% { transform: scale(1); }
         }
+        /* Barras de stamina do roletão: cantos inferiores, lado de cada time */
+        .stamina-bar {
+            position: fixed;
+            bottom: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(10, 10, 14, 0.6);
+            color: #f2f2f2;
+            font-size: 13px;
+            font-weight: 600;
+            pointer-events: none;
+            user-select: none;
+        }
+        .stamina-bar[data-side="left"] { left: 18px; }
+        .stamina-bar[data-side="right"] { right: 18px; align-items: flex-end; }
+        .stamina-bar.red { --team-color: #ff6b6b; }
+        .stamina-bar.blue { --team-color: #6ea8ff; }
+        .stamina-label { color: var(--team-color); }
+        .stamina-label kbd {
+            display: inline-block;
+            padding: 0 4px;
+            border: 1px solid #666;
+            border-radius: 4px;
+            background: #2a2a30;
+            color: #f2f2f2;
+            font-size: 11px;
+        }
+        .stamina-segments { display: flex; gap: 5px; }
+        /* Lado direito espelhado: a barra enche da borda da tela para dentro */
+        .stamina-bar[data-side="right"] .stamina-segments { flex-direction: row-reverse; }
+        .stamina-bar[data-side="right"] .stamina-fill { margin-left: auto; }
+        .stamina-segment {
+            width: 54px;
+            height: 14px;
+            border: 2px solid rgba(255, 255, 255, 0.55);
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.08);
+            overflow: hidden;
+        }
+        /* Enchendo: cor do time apagada; cheia: cor viva com brilho */
+        .stamina-fill {
+            height: 100%;
+            width: 0;
+            background: var(--team-color);
+            opacity: 0.45;
+        }
+        .stamina-fill.ready {
+            opacity: 1;
+            box-shadow: 0 0 8px var(--team-color);
+        }
         #hud kbd {
             display: inline-block;
             min-width: 14px;
@@ -152,8 +205,8 @@
         <h1>Totóbolim</h1>
         <div id="hud-status"></div>
         <div class="keys">
-            <div><span class="red">Red</span>: <kbd>W</kbd>/<kbd>S</kbd> slide · <kbd>C</kbd> kick</div>
-            <div><span class="blue">Blue</span>: <kbd>↑</kbd>/<kbd>↓</kbd> slide · <kbd>J</kbd> kick</div>
+            <div><span class="red">Red</span>: <kbd>W</kbd>/<kbd>S</kbd> slide · <kbd>C</kbd> kick · <kbd>V</kbd> spin</div>
+            <div><span class="blue">Blue</span>: <kbd>↑</kbd>/<kbd>↓</kbd> slide · <kbd>J</kbd> kick · <kbd>K</kbd> spin</div>
             <div><kbd>R</kbd> new match · <kbd>Esc</kbd> show/hide panel</div>
             <div class="debug">Debug: <kbd>P</kbd> 2D power-up · <kbd>T</kbd> skip to last seconds</div>
             <div class="debug"><kbd>B</kbd> switch ball · <kbd>G</kbd> axes + grid · <kbd>U</kbd> UV checker</div>

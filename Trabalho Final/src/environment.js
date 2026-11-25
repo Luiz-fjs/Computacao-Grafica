@@ -51,7 +51,7 @@ function createHangingLamp(x, z) {
     cord.position.y = 4.4;
     lamp.add(cord);
 
-    // Cúpula: cilindro aberto (openEnded) em forma de tronco de cone
+    // Cúpula: cilindro aberto em forma de tronco de cone
     const shade = new THREE.Mesh(
         new THREE.CylinderGeometry(0.35, 1.3, 0.8, 40, 1, true),
         new THREE.MeshStandardMaterial({ color: "#1f5e3a", metalness: 0.4, roughness: 0.4, side: THREE.DoubleSide })
