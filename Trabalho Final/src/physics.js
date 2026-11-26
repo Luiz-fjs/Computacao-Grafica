@@ -27,6 +27,9 @@ const PLAYER_FOOTPRINT = {
     legLength: 1.03, // distância do eixo da haste até a sola
 };
 
+// Último time que encostou na bola (dono do power-up coletado)
+export const touchState = { lastTeam: null };
+
 // ==================================================
 // PLAYER CONTACT
 // A haste gira em torno de Z. O ponto da perna que fica na altura do
@@ -75,6 +78,7 @@ function collideWithPlayers(ball, velocity, rodLines) {
             const nz = dz - THREE.MathUtils.clamp(dz, -halfZ, halfZ);
             const distance = Math.hypot(nx, nz);
             if (distance >= radius) continue;
+            touchState.lastTeam = data.team;
 
             if (distance > 1e-6) {
                 normal.set(nx / distance, 0, nz / distance);

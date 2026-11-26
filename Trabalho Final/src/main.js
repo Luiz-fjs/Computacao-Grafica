@@ -2,19 +2,27 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { createTable, TABLE } from "./table.js";
 import { createBalls, createBallStand, BALL_TYPES } from "./balls.js";
-import { createRoom, createLights, toggleLight, updateEnvironmentReflection, LAMP_LAYER } from "./environment.js";
+import {
+    createRoom, createLights, toggleLight, updateEnvironmentReflection, LAMP_LAYER,
+    startBlackout, updateBlackout, endBlackout, isBlackout,
+} from "./environment.js";
 import { loadWoodTextures, createUvCheckerTexture } from "./textures.js";
-import { updateBall } from "./physics.js";
-import { createPowerUp, updatePowerUp } from "./powerup.js";
+import { updateBall, touchState } from "./physics.js";
+import { POWER_UP_TYPES } from "./powerup.js";
+import { createPowerUpSystem } from "./powerups.js";
+import { setRetroMode } from "./player.js";
 import * as scoreboard from "./scoreboard.js";
-import { createStaminaBars, setStaminaSides, regenerateStamina, trySpendStamina, resetStamina } from "./stamina.js";
+import {
+    createStaminaBars, setStaminaSides, setStaminaDisabled, regenerateStamina, trySpendStamina, resetStamina,
+} from "./stamina.js";
 
 // ==================================================
 // RENDERER + SCENE
 // ==================================================
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const DEFAULT_PIXEL_RATIO = Math.min(window.devicePixelRatio, 2);
+renderer.setPixelRatio(DEFAULT_PIXEL_RATIO);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -65,11 +73,12 @@ function placeBalls() {
     });
 }
 
-// Prévia do modelo de power-up: só decorativo por enquanto (ainda não é
-// sorteado pelo campo nem coletado; a visão 2D continua na tecla P)
-const powerUpPreview = createPowerUp("view2d");
-powerUpPreview.position.set(-3, 0, 2.3);
-scene.add(powerUpPreview);
+// Power-ups sorteados no campo (lógica em powerups.js; efeitos aplicados
+// em syncPowerUpEffects, mais abaixo)
+const powerUps = createPowerUpSystem({
+    scene,
+    onPickup: (type) => scoreboard.showBanner(POWER_UP_TYPES[type].title, { pop: true, duration: 1.2 }),
+});
 
 // Eixos e grade para conferir posições/escalas (tecla G)
 const helpers = new THREE.Group();
@@ -251,7 +260,6 @@ function updateCamera(dt) {
 // ==================================================
 
 const HALF_DURATION = 120; // segundos por tempo
-const POWER_UP_DURATION = 8; // segundos de visão 2D
 const GOALS_TO_WIN = 6;
 const GOAL_CELEBRATION_TIME = 1; // bola parada dentro do gol, luz piscando
 const GOAL_RESTART_TIME = 1; // bola parada no meio de campo antes de rolar
@@ -282,7 +290,6 @@ const match = {
     half: 1,
     clock: HALF_DURATION,
     score: { red: 0, blue: 0 },
-    powerUpTime: 0,
     phase: "playing",
     phaseTime: 0,
     halftimeStage: null, // "title" | "rotating"
@@ -317,19 +324,41 @@ function activeBall() {
 function setPhase(phase) {
     match.phase = phase;
     match.phaseTime = 0;
+    match.newBallPlaced = false;
 }
 
 // Bola parada no centro (intervalo, fim de partida, troca de lado)
+// Toda bola que entra em campo (início de tempo e reposição após gol) tem o
+// tipo sorteado com peso: 40% normal, 30% pesada, 30% leve
+const BALL_WEIGHTS = { normal: 0.4, heavy: 0.3, light: 0.3 };
+
+function drawRandomBall() {
+    let roll = Math.random();
+    let chosen = ballOrder[ballOrder.length - 1];
+    for (const type of ballOrder) {
+        roll -= BALL_WEIGHTS[type];
+        if (roll < 0) {
+            chosen = type;
+            break;
+        }
+    }
+    activeBallIndex = ballOrder.indexOf(chosen);
+    placeBalls(); // a anterior volta para o expositor
+    updateHud();
+}
+
 function resetBallToCenter() {
     const ball = activeBall();
     ball.position.set(0, ball.userData.radius, 0);
     ballVelocity.set(0, 0, 0);
+    touchState.lastTeam = null;
 }
 
 // Saída de bola: centro do campo, lado sorteado (+X ou -X) e leve ângulo
 function kickOff() {
     const ball = activeBall();
     ball.position.set(0, ball.userData.radius, 0);
+    touchState.lastTeam = null; // bola sem dono até alguém encostar
 
     const side = Math.random() < 0.5 ? -1 : 1;
     const angle = (Math.random() - 0.5) * 0.6;
@@ -344,20 +373,63 @@ function halfPose(half) {
 function startHalf(half) {
     match.half = half;
     match.clock = HALF_DURATION;
-    match.powerUpTime = 0;
+    clearPowerUps();
     setCameraPose(halfPose(half));
     setStaminaSides(half);
     updateHud();
 }
 
-function activatePowerUp() {
-    match.powerUpTime = POWER_UP_DURATION;
-    setCameraPose("topDown");
+// --------------------------------------------------
+// POWER-UP EFFECTS
+// O sistema (powerups.js) só sabe quais efeitos estão ativos. Aqui cada
+// efeito liga/desliga na cena quando o estado muda (borda de subida/descida).
+// --------------------------------------------------
+
+const RETRO_PIXEL_RATIO = 0.4; // 2D: imagem em ~2/5 da resolução, ampliada sem suavizar
+const appliedEffects = { blackout: false, view2d: false };
+
+// Power-up 2D: câmera de cima, imagem pixelada, bonecos viram blocos
+// chapados (cara de Pong) e roletão desligado
+function setRetroView(on) {
+    setCameraPose(on ? "topDown" : halfPose(match.half));
+    renderer.setPixelRatio(on ? RETRO_PIXEL_RATIO : DEFAULT_PIXEL_RATIO);
+    renderer.domElement.classList.toggle("retro", on);
+    rodLines.forEach((line) => line.userData.players.forEach((player) => setRetroMode(player, on)));
+    setStaminaDisabled(on);
 }
 
-function endPowerUp() {
-    match.powerUpTime = 0;
-    setCameraPose(halfPose(match.half));
+function syncPowerUpEffects() {
+    const blackoutOn = powerUps.isActive("blackout");
+    if (blackoutOn !== appliedEffects.blackout) {
+        appliedEffects.blackout = blackoutOn;
+        if (blackoutOn) startBlackout(scene, lights);
+        else endBlackout(scene, lights);
+        updateHud();
+    }
+
+    const view2dOn = powerUps.isActive("view2d");
+    if (view2dOn !== appliedEffects.view2d) {
+        appliedEffects.view2d = view2dOn;
+        setRetroView(view2dOn);
+        updateHud();
+    }
+}
+
+// Fim de tempo, fim de partida e nova partida: sem item nem efeito
+function clearPowerUps() {
+    powerUps.clear();
+    syncPowerUpEffects();
+}
+
+// Depuração (tecla P): aplica cada power-up em sequência
+let debugPowerUpIndex = 0;
+
+function debugNextPowerUp() {
+    const type = powerUps.types[debugPowerUpIndex];
+    debugPowerUpIndex = (debugPowerUpIndex + 1) % powerUps.types.length;
+    powerUps.activate(type, "red");
+    scoreboard.showBanner(POWER_UP_TYPES[type].title, { pop: true, duration: 1.2 });
+    syncPowerUpEffects();
 }
 
 // --------------------------------------------------
@@ -368,7 +440,7 @@ let goalFlash = null;
 
 function startGoalFlash(light) {
     stopGoalFlash();
-    goalFlash = { light, time: 0, baseIntensity: light.intensity, wasVisible: light.visible };
+    goalFlash = { light, time: 0, baseIntensity: light.userData.baseIntensity, wasVisible: light.visible };
     light.visible = true;
 }
 
@@ -382,7 +454,8 @@ function updateGoalFlash(dt) {
 
 function stopGoalFlash() {
     if (!goalFlash) return;
-    goalFlash.light.intensity = goalFlash.baseIntensity;
+    // No apagão a luz do gol volta para apagada
+    goalFlash.light.intensity = isBlackout() ? 0 : goalFlash.baseIntensity;
     goalFlash.light.visible = goalFlash.wasVisible;
     goalFlash = null;
 }
@@ -405,6 +478,11 @@ function onGoal(scorer) {
 function updateGoalPause() {
     if (match.phaseTime < GOAL_CELEBRATION_TIME) return;
     if (match.phaseTime < GOAL_CELEBRATION_TIME + GOAL_RESTART_TIME) {
+        // Primeiro frame da reposição: sorteia a bola que volta ao campo
+        if (!match.newBallPlaced) {
+            match.newBallPlaced = true;
+            drawRandomBall();
+        }
         resetBallToCenter();
         return;
     }
@@ -417,6 +495,7 @@ function updateGoalPause() {
 // --------------------------------------------------
 
 function startCountdown() {
+    drawRandomBall();
     resetBallToCenter();
     setPhase("countdown");
     match.countdownShown = null;
@@ -442,7 +521,7 @@ function updateCountdown() {
 // --------------------------------------------------
 
 function startHalftime() {
-    if (match.powerUpTime > 0) endPowerUp();
+    clearPowerUps();
     resetBallToCenter();
     setPhase("halftime");
     match.halftimeStage = "title";
@@ -466,7 +545,7 @@ function updateHalftime() {
 // --------------------------------------------------
 
 function endMatch() {
-    if (match.powerUpTime > 0) endPowerUp();
+    clearPowerUps();
     setPhase("ended");
     ballVelocity.set(0, 0, 0);
 
@@ -556,8 +635,10 @@ function kick(team) {
     });
 }
 
-// Gasta uma divisão da barra; não acumula roletão sobre roletão
+// Gasta uma divisão da barra; não acumula roletão sobre roletão.
+// Desligado no power-up 2D (o "Pong" não tem roletão).
 function spin(team) {
+    if (powerUps.isActive("view2d")) return;
     const lines = teamLines[team];
     if (lines.some((line) => line.userData.spinTime >= 0)) return;
     if (!trySpendStamina(team)) return;
@@ -596,7 +677,8 @@ window.addEventListener("keydown", (event) => {
     if (key === "escape") hudPanel.hidden = !hudPanel.hidden;
     if (key === "r") newMatch();
     if (match.phase !== "playing") return;
-    if (key === "p") activatePowerUp();
+    if (key === "p") debugNextPowerUp();
+    if (key === "o") powerUps.spawn(); // depuração: sorteia um item no campo agora
     // Depuração: pula para os últimos segundos do tempo atual
     if (key === "t") match.clock = Math.min(match.clock, FINAL_SECONDS + 2);
     if (key === "b") {
@@ -634,11 +716,24 @@ function updateRods(dt) {
 const hudPanel = document.getElementById("hud");
 const hud = document.getElementById("hud-status");
 
+// Efeitos amarelos (valem para os dois times) logo abaixo do placar
+const effectChips = document.getElementById("effects");
+
+function renderEffectChips() {
+    effectChips.innerHTML = powerUps.activeEffects()
+        .map((effect) => {
+            const type = POWER_UP_TYPES[effect.type];
+            return `<span class="effect-chip ${type.category}">${type.title.replace("!", "")} ${Math.ceil(effect.timeLeft)}s</span>`;
+        })
+        .join("");
+}
+
 function updateHud() {
     const ball = BALL_TYPES[ballOrder[activeBallIndex]];
-    const powerUp = match.powerUpTime > 0
-        ? `<div class="power-up">2D power-up: ${Math.ceil(match.powerUpTime)}s</div>`
-        : "";
+    const powerUp = powerUps.activeEffects()
+        .map((effect) => `<div class="power-up">${POWER_UP_TYPES[effect.type].label}: ${Math.ceil(effect.timeLeft)}s</div>`)
+        .join("");
+    renderEffectChips();
     hud.innerHTML = `
         <div>Half: <b>${match.half}</b> · Phase: <b>${match.phase}</b></div>
         <div>Camera: <b>${sideSwitch ? "Switching sides…" : cameraPose.label}</b></div>
@@ -678,10 +773,6 @@ function animate() {
     updateGoalFlash(dt);
 
     // Power-up 2D com duração limitada (só conta com a bola em jogo)
-    if (match.powerUpTime > 0 && match.phase === "playing") {
-        match.powerUpTime -= dt;
-        if (match.powerUpTime <= 0) endPowerUp();
-    }
 
     if (rodsActive()) {
         updateRods(dt);
@@ -724,10 +815,18 @@ function animate() {
         });
     });
 
-    updatePowerUp(powerUpPreview, time);
-
     // Bola depois das hastes, para usar as velocidades deste frame
     if (match.phase === "playing") updateBall(activeBall(), ballVelocity, rodLines, dt, onGoal);
+
+    // Power-ups: sorteio, coleta pela bola (já na posição deste frame) e
+    // tempo dos efeitos; depois liga/desliga o que mudou
+    powerUps.update(dt, time, {
+        playing: match.phase === "playing",
+        ball: activeBall(),
+        lastTeam: touchState.lastTeam,
+    });
+    syncPowerUpEffects();
+    updateBlackout(scene, lights, dt);
 
     updateCamera(dt);
 
@@ -765,4 +864,4 @@ window.addEventListener("resize", () => {
 });
 
 // Exposto para inspeção no console do navegador
-window.totobolim = { scene, camera, rodLines, balls, lights, match, ballVelocity, cameraTarget };
+window.totobolim = { scene, camera, renderer, rodLines, balls, lights, match, ballVelocity, cameraTarget, powerUps, touchState };

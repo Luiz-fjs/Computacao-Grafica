@@ -133,6 +133,10 @@ export function createLights(scene) {
         { label: "Blue goal (point)", light: blueGoalLight, envWeight: 0.05 },
     ];
 
+    // Intensidade "normal" de cada luz: apagão e pisca-pisca do gol mexem
+    // em intensity e precisam saber para onde voltar
+    switchable.forEach(({ light }) => { light.userData.baseIntensity = light.intensity; });
+
     return {
         hemisphere,
         sun,
@@ -142,10 +146,76 @@ export function createLights(scene) {
     };
 }
 
+const BULB_EMISSIVE = 2;
+
 // Liga/desliga uma luz; a lâmpada da luminária apaga junto com a SpotLight
 export function toggleLight(entry) {
     entry.light.visible = !entry.light.visible;
-    if (entry.bulb) entry.bulb.material.emissiveIntensity = entry.light.visible ? 2 : 0;
+    if (entry.bulb) entry.bulb.material.emissiveIntensity = entry.light.visible ? BULB_EMISSIVE : 0;
+}
+
+// ==================================================
+// BLACKOUT (power-up amarelo "Apagão")
+// Apaga tudo menos as luminárias, que piscam rápido como mau contato.
+//
+// O apagão mexe em intensity e nunca em visible: no three.js uma luz
+// invisível sai da contagem de luzes da cena, e essa contagem faz parte da
+// chave do shader. Trocar visible a cada piscada recompilaria os materiais
+// várias vezes por segundo (engasgos). Com intensity = 0 a luz continua
+// "existindo" para o shader e só para de contribuir.
+// ==================================================
+
+const FLICKER = {
+    minInterval: 0.07, // segundos entre trocas de estado
+    maxInterval: 0.22,
+    levels: [0, 0.15, 0.6, 1, 1, 1], // sorteio: apagada, fraca, meia, acesa (acesa mais provável)
+};
+
+let blackout = null;
+
+export function isBlackout() {
+    return blackout !== null;
+}
+
+export function startBlackout(scene, lights) {
+    blackout = {
+        lamps: lights.switchable
+            .filter((entry) => entry.bulb)
+            .map((entry) => ({ entry, timer: 0 })),
+    };
+    lights.switchable
+        .filter((entry) => !entry.bulb)
+        .forEach(({ light }) => { light.intensity = 0; });
+    updateBlackout(scene, lights, 0);
+}
+
+export function updateBlackout(scene, lights, dt) {
+    if (!blackout) return;
+    let changed = false;
+
+    for (const lamp of blackout.lamps) {
+        lamp.timer -= dt;
+        if (lamp.timer > 0) continue;
+        // Cada luminária com seu próprio ritmo: não piscam sincronizadas
+        lamp.timer = FLICKER.minInterval + Math.random() * (FLICKER.maxInterval - FLICKER.minInterval);
+        const level = FLICKER.levels[Math.floor(Math.random() * FLICKER.levels.length)];
+        const { light, bulb } = lamp.entry;
+        light.intensity = light.userData.baseIntensity * level;
+        bulb.material.emissiveIntensity = light.visible ? BULB_EMISSIVE * level : 0;
+        changed = true;
+    }
+
+    if (changed) updateEnvironmentReflection(scene, lights.switchable);
+}
+
+export function endBlackout(scene, lights) {
+    if (!blackout) return;
+    blackout = null;
+    lights.switchable.forEach(({ light, bulb }) => {
+        light.intensity = light.userData.baseIntensity;
+        if (bulb) bulb.material.emissiveIntensity = light.visible ? BULB_EMISSIVE : 0;
+    });
+    updateEnvironmentReflection(scene, lights.switchable);
 }
 
 // ==================================================
@@ -156,14 +226,29 @@ export function toggleLight(entry) {
 // com tudo apagado. Aqui a intensidade do reflexo acompanha as luzes acesas.
 // ==================================================
 
-export function updateEnvironmentReflection(scene, switchable) {
-    const lightLevel = switchable.reduce((sum, entry) => sum + (entry.light.visible ? entry.envWeight : 0), 0);
+// Materiais com envMap, coletados uma vez (o apagão chama isto várias
+// vezes por segundo e não precisa percorrer a cena toda a cada piscada)
+let envMaterials = null;
 
+function collectEnvMaterials(scene) {
+    const found = new Set();
     scene.traverse((object) => {
-        if (!object.isMesh || !object.material.envMap) return;
-        const material = object.material;
+        if (object.isMesh && object.material.envMap) found.add(object.material);
+    });
+    return [...found];
+}
+
+export function updateEnvironmentReflection(scene, switchable) {
+    // Cada luz contribui proporcionalmente a quanto está acesa agora
+    const lightLevel = switchable.reduce((sum, { light, envWeight }) => {
+        const strength = light.visible ? Math.min(light.intensity / light.userData.baseIntensity, 1) : 0;
+        return sum + envWeight * strength;
+    }, 0);
+
+    envMaterials ??= collectEnvMaterials(scene);
+    for (const material of envMaterials) {
         // Guarda a intensidade original na primeira vez
         material.userData.baseEnvMapIntensity ??= material.envMapIntensity;
         material.envMapIntensity = material.userData.baseEnvMapIntensity * lightLevel;
-    });
+    }
 }

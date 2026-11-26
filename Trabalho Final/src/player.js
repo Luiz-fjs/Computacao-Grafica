@@ -260,6 +260,26 @@ export function createPlayer(teamKey, number, variant = 0) {
         }
     });
 
-    player.userData = { team: teamKey, number, parts };
+    // Versão "8-bit" do boneco para o power-up 2D: um bloco de cor chapada
+    // (MeshBasicMaterial ignora luz e sombra) do tamanho do corpo inteiro.
+    // Vista de cima, vira um retângulo na cor do time, como uma raquete.
+    const retroBlock = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 1.9, 0.3),
+        new THREE.MeshBasicMaterial({ color: team.jersey })
+    );
+    retroBlock.name = "Retro block";
+    retroBlock.position.y = -0.09; // da sola (-1.04) ao topo da cabeça (0.86)
+    retroBlock.visible = false;
+    player.add(retroBlock);
+
+    player.userData = { team: teamKey, number, parts, retroBlock };
     return player;
+}
+
+// Troca o boneco detalhado pelo bloco retrô (e volta)
+export function setRetroMode(player, on) {
+    const { retroBlock } = player.userData;
+    player.children.forEach((child) => {
+        child.visible = child === retroBlock ? on : !on;
+    });
 }

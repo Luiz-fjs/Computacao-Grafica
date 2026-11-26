@@ -164,6 +164,33 @@
             opacity: 1;
             box-shadow: 0 0 8px var(--team-color);
         }
+        .stamina-bar.disabled { opacity: 0.35; filter: grayscale(1); }
+        /* Power-up 2D: imagem em baixa resolução ampliada sem suavizar */
+        canvas.retro { image-rendering: pixelated; }
+        /* Efeitos de power-up ativos, abaixo do placar */
+        #effects {
+            position: fixed;
+            top: 70px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 8px;
+            pointer-events: none;
+            user-select: none;
+        }
+        .effect-chip {
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: rgba(10, 10, 14, 0.7);
+            border: 2px solid var(--chip-color);
+            color: var(--chip-color);
+            font-size: 14px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+        .effect-chip.yellow { --chip-color: #ffd447; }
+        .effect-chip.green { --chip-color: #3ddc6a; }
+        .effect-chip.red { --chip-color: #ff4a4a; }
         #hud kbd {
             display: inline-block;
             min-width: 14px;
@@ -195,6 +222,8 @@
         <span class="team blue" id="team-blue-name"></span>
     </div>
 
+    <div id="effects"></div>
+
     <div id="banner" hidden>
         <div class="title"></div>
         <div class="subtitle"></div>
@@ -208,7 +237,7 @@
             <div><span class="red">Red</span>: <kbd>W</kbd>/<kbd>S</kbd> slide · <kbd>C</kbd> kick · <kbd>V</kbd> spin</div>
             <div><span class="blue">Blue</span>: <kbd>↑</kbd>/<kbd>↓</kbd> slide · <kbd>J</kbd> kick · <kbd>K</kbd> spin</div>
             <div><kbd>R</kbd> new match · <kbd>Esc</kbd> show/hide panel</div>
-            <div class="debug">Debug: <kbd>P</kbd> 2D power-up · <kbd>T</kbd> skip to last seconds</div>
+            <div class="debug">Debug: <kbd>P</kbd> next power-up · <kbd>O</kbd> spawn power-up · <kbd>T</kbd> skip to last seconds</div>
             <div class="debug"><kbd>B</kbd> switch ball · <kbd>G</kbd> axes + grid · <kbd>U</kbd> UV checker</div>
             <div class="debug"><kbd>1</kbd>–<kbd>6</kbd> toggle each light</div>
             <div class="debug"><a href="textures.html">Texture gallery →</a></div>

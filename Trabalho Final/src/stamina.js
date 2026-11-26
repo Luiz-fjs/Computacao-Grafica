@@ -63,6 +63,11 @@ export function setStaminaSides(half) {
     bars.blue.bar.dataset.side = blueSide;
 }
 
+// Roletão indisponível (power-up 2D): barras em cinza
+export function setStaminaDisabled(disabled) {
+    teams.forEach((team) => bars[team].bar.classList.toggle("disabled", disabled));
+}
+
 // ---------- lógica ----------
 
 export function regenerateStamina(dt) {

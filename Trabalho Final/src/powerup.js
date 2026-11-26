@@ -2,15 +2,34 @@ import * as THREE from "three";
 
 // ==================================================
 // POWER-UP TYPES
-// Cada tipo tem cor e formato de núcleo próprios para ser reconhecido
-// de longe. Por enquanto só existe a "visão 2D"; novos tipos entram aqui.
+// Categoria define a cor (quem é afetado); o núcleo muda de formato por
+// tipo para dar para diferenciar dois power-ups da mesma cor.
+//   green  -> ajuda quem pegou
+//   red    -> atrapalha quem pegou
+//   yellow -> muda o jogo para os dois times
+// Por enquanto só os amarelos estão ativos; os outros entram aqui depois.
 // ==================================================
 
+export const POWER_UP_CATEGORIES = {
+    green: { color: "#3ddc6a" },
+    red: { color: "#ff4a4a" },
+    yellow: { color: "#ffd447" },
+};
+
 export const POWER_UP_TYPES = {
+    blackout: {
+        label: "Blackout",
+        title: "Apagão!", // texto exibido na tela
+        category: "yellow",
+        duration: 15,
+        createCore: (size) => new THREE.IcosahedronGeometry(size, 0),
+    },
     view2d: {
         label: "2D view",
-        color: "#ffd447",
-        createCore: (size) => new THREE.OctahedronGeometry(size, 0),
+        title: "Modo 2D!",
+        category: "yellow",
+        duration: 8,
+        createCore: (size) => new THREE.BoxGeometry(size * 1.4, size * 1.4, size * 1.4),
     },
 };
 
@@ -32,7 +51,7 @@ const FLOAT_HEIGHT = 0.5;
 
 export function createPowerUp(typeKey) {
     const type = POWER_UP_TYPES[typeKey];
-    const color = new THREE.Color(type.color);
+    const color = new THREE.Color(POWER_UP_CATEGORIES[type.category].color);
 
     const powerUp = new THREE.Group();
     powerUp.name = `Power-up (${type.label})`;
