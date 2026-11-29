@@ -7,7 +7,6 @@ import * as THREE from "three";
 //   green  -> ajuda quem pegou
 //   red    -> atrapalha quem pegou
 //   yellow -> muda o jogo para os dois times
-// Por enquanto só os amarelos estão ativos; os outros entram aqui depois.
 // ==================================================
 
 export const POWER_UP_CATEGORIES = {
@@ -17,6 +16,34 @@ export const POWER_UP_CATEGORIES = {
 };
 
 export const POWER_UP_TYPES = {
+    shrinkOwnGoal: {
+        label: "Smaller own goal",
+        title: "Gol menor!",
+        category: "green",
+        duration: 10,
+        createCore: (size) => new THREE.OctahedronGeometry(size, 0),
+    },
+    infiniteStamina: {
+        label: "Infinite stamina",
+        title: "Estamina infinita!",
+        category: "green",
+        duration: 10,
+        createCore: (size) => new THREE.DodecahedronGeometry(size, 0),
+    },
+    growOwnGoal: {
+        label: "Bigger own goal",
+        title: "Gol maior!",
+        category: "red",
+        duration: 10,
+        createCore: (size) => new THREE.TetrahedronGeometry(size * 1.2, 0),
+    },
+    shrinkPlayers: {
+        label: "Smaller players",
+        title: "Bonecos menores!",
+        category: "red",
+        duration: 10,
+        createCore: (size) => new THREE.ConeGeometry(size * 0.9, size * 1.8, 6),
+    },
     blackout: {
         label: "Blackout",
         title: "Apagão!", // texto exibido na tela

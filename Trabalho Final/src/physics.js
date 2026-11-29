@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { TABLE } from "./table.js";
+import { TABLE, goalWidths } from "./table.js";
 
 // ==================================================
 // PARAMETERS
@@ -20,7 +20,6 @@ export const BALL_PHYSICS = {
 // conforme ela perde velocidade, até voltar ao maxSpeed normal
 let speedLimit = BALL_PHYSICS.maxSpeed;
 
-// Área que o boneco ocupa na altura da bola (pernas + chuteiras), no plano XZ
 const PLAYER_FOOTPRINT = {
     halfX: 0.11,
     halfZ: 0.17,
@@ -44,7 +43,7 @@ function getFootContact(line, ballRadius) {
 
     const drop = TABLE.rodHeight - ballRadius; // altura do eixo até o centro da bola
     const reach = drop / cos;
-    if (reach > PLAYER_FOOTPRINT.legLength) return null;
+    if (reach > PLAYER_FOOTPRINT.legLength * line.userData.playerScale.height) return null;
 
     return {
         x: line.position.x + Math.sin(theta) * reach,
@@ -59,13 +58,14 @@ const relativeVelocity = new THREE.Vector3();
 
 function collideWithPlayers(ball, velocity, rodLines) {
     const { radius, mass, bounciness } = ball.userData;
-    const { halfX, halfZ } = PLAYER_FOOTPRINT;
 
     for (const line of rodLines) {
         const contact = getFootContact(line, radius);
         if (!contact) continue;
 
         const data = line.userData;
+        const halfX = PLAYER_FOOTPRINT.halfX * data.playerScale.width;
+        const halfZ = PLAYER_FOOTPRINT.halfZ * data.playerScale.width;
         const direction = data.team === "red" ? 1 : -1;
 
         for (const player of data.players) {
@@ -136,7 +136,8 @@ function collideWithWalls(ball, velocity, onGoal) {
     }
 
     if (Math.abs(ball.position.x) > halfLength - radius) {
-        const insideGoalMouth = Math.abs(ball.position.z) < TABLE.goalWidth / 2 - radius;
+        const goalWidth = goalWidths[ball.position.x < 0 ? "red" : "blue"];
+        const insideGoalMouth = Math.abs(ball.position.z) < goalWidth / 2 - radius;
         if (insideGoalMouth) {
             if (Math.abs(ball.position.x) > halfLength + radius) {
                 onGoal(ball.position.x < 0 ? "blue" : "red");

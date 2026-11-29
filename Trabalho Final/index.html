@@ -165,6 +165,18 @@
             box-shadow: 0 0 8px var(--team-color);
         }
         .stamina-bar.disabled { opacity: 0.35; filter: grayscale(1); }
+        /* Estamina infinita (verde): barra cheia pulsando em dourado */
+        .stamina-bar.infinite .stamina-fill {
+            opacity: 1;
+            background: linear-gradient(90deg, #ffd447, #fff3b0, #ffd447);
+            animation: stamina-infinite 0.6s ease-in-out infinite alternate;
+        }
+        @keyframes stamina-infinite {
+            from { box-shadow: 0 0 4px #ffd447; filter: brightness(0.9); }
+            to { box-shadow: 0 0 14px #ffd447; filter: brightness(1.25); }
+        }
+        .stamina-effects { display: flex; gap: 6px; }
+        .stamina-effects:empty { display: none; }
         /* Power-up 2D: imagem em baixa resolução ampliada sem suavizar */
         canvas.retro { image-rendering: pixelated; }
         /* Efeitos de power-up ativos, abaixo do placar */

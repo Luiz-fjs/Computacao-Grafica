@@ -12,6 +12,7 @@ export const STAMINA = {
 
 const teams = ["red", "blue"];
 const stamina = { red: STAMINA.segments, blue: STAMINA.segments };
+const infinite = { red: false, blue: false }; // power-up verde "estamina infinita"
 
 // ---------- DOM ----------
 
@@ -21,6 +22,7 @@ function createBar(team, label, keyHint) {
     const bar = document.createElement("div");
     bar.className = `stamina-bar ${team}`;
     bar.innerHTML = `
+        <div class="stamina-effects"></div>
         <div class="stamina-label">${label} <kbd>${keyHint}</kbd></div>
         <div class="stamina-segments"></div>
     `;
@@ -36,7 +38,7 @@ function createBar(team, label, keyHint) {
         fills.push(fill);
     }
     document.body.appendChild(bar);
-    bars[team] = { bar, fills };
+    bars[team] = { bar, fills, effects: bar.querySelector(".stamina-effects") };
 }
 
 export function createStaminaBars({ label, keys }) {
@@ -47,7 +49,7 @@ export function createStaminaBars({ label, keys }) {
 function render() {
     for (const team of teams) {
         bars[team].fills.forEach((fill, i) => {
-            const amount = Math.min(Math.max(stamina[team] - i, 0), 1);
+            const amount = infinite[team] ? 1 : Math.min(Math.max(stamina[team] - i, 0), 1);
             fill.style.width = `${amount * 100}%`;
             fill.classList.toggle("ready", amount >= 1);
         });
@@ -55,7 +57,6 @@ function render() {
 }
 
 // Cada barra fica no canto inferior do lado do campo que o time defende.
-// 1º tempo: vermelho defende o gol da esquerda da tela; no 2º, troca.
 export function setStaminaSides(half) {
     const redSide = half === 1 ? "left" : "right";
     const blueSide = half === 1 ? "right" : "left";
@@ -66,6 +67,16 @@ export function setStaminaSides(half) {
 // Roletão indisponível (power-up 2D): barras em cinza
 export function setStaminaDisabled(disabled) {
     teams.forEach((team) => bars[team].bar.classList.toggle("disabled", disabled));
+}
+
+export function setTeamEffectChips(team, html) {
+    if (bars[team].effects.innerHTML !== html) bars[team].effects.innerHTML = html;
+}
+
+export function setInfiniteStamina(team, on) {
+    infinite[team] = on;
+    bars[team].bar.classList.toggle("infinite", on);
+    render();
 }
 
 // ---------- lógica ----------
@@ -80,6 +91,7 @@ export function regenerateStamina(dt) {
 
 // Gasta uma divisão cheia; retorna false se não há divisão completa
 export function trySpendStamina(team) {
+    if (infinite[team]) return true;
     if (stamina[team] < 1) return false;
     stamina[team] -= 1;
     render();

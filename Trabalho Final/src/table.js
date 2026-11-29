@@ -36,6 +36,20 @@ export const TABLE = {
     floorY: -3.6,
 };
 
+// ==================================================
+// GOAL WIDTH (power-ups mudam a largura de cada gol)
+// Gol vermelho em -X, azul em +X.
+// ==================================================
+
+export const GOAL_LIMITS = {
+    min: 1.3,
+    max: 3.4,
+};
+
+export const goalWidths = { red: TABLE.goalWidth, blue: TABLE.goalWidth };
+
+const goalParts = {};
+
 // Linhas de jogadores intercaladas como num pebolim real:
 // defesa (3) perto do próprio gol e ataque (2) mais perto do centro.
 export const ROD_LINES = [
@@ -139,18 +153,29 @@ export function createTable(envMap) {
     }
 
     // ---------- paredes do fundo com abertura do gol ----------
+    const opening = GOAL_LIMITS.max;
+    const plugLength = (GOAL_LIMITS.max - GOAL_LIMITS.min) / 2;
+
     for (const side of [-1, 1]) {
         const x = side * (L / 2 + T / 2);
-        const sidePieceWidth = (W - goalWidth) / 2;
+        const sidePieceWidth = (W - opening) / 2;
 
         for (const zSide of [-1, 1]) {
             const piece = new THREE.Mesh(new THREE.BoxGeometry(T, wallHeight, sidePieceWidth), woodMaterial);
-            piece.position.set(x, wallHeight / 2, zSide * (goalWidth / 2 + sidePieceWidth / 2));
+            piece.position.set(x, wallHeight / 2, zSide * (opening / 2 + sidePieceWidth / 2));
             table.add(piece);
         }
 
+        const plugs = [-1, 1].map((zSide) => {
+            const plug = new THREE.Mesh(new THREE.BoxGeometry(T * 0.94, wallHeight - 0.01, plugLength), woodMaterial);
+            plug.position.set(x, (wallHeight - 0.01) / 2, 0);
+            plug.userData.zSide = zSide;
+            table.add(plug);
+            return plug;
+        });
+
         const lintel = new THREE.Mesh(
-            new THREE.BoxGeometry(T, wallHeight - goalHeight, goalWidth),
+            new THREE.BoxGeometry(T, wallHeight - goalHeight, opening),
             woodMaterial
         );
         lintel.position.set(x, goalHeight + (wallHeight - goalHeight) / 2, 0);
@@ -160,7 +185,11 @@ export function createTable(envMap) {
         trim.position.set(x, wallHeight + 0.04, 0);
         table.add(trim);
 
-        table.add(createGoal(side, metalMaterial, netMaterial, darkWoodMaterial));
+        const team = side < 0 ? "red" : "blue";
+        const goal = createGoal(side, metalMaterial, netMaterial, darkWoodMaterial);
+        table.add(goal);
+        goalParts[team] = { plugs, plugLength, ...goal.userData.parts };
+        setGoalWidth(team, goalWidths[team]);
     }
 
     // ---------- rampas de canto (obstáculos que devolvem a bola) ----------
@@ -248,11 +277,12 @@ function createGoal(side, metalMaterial, netMaterial, darkWoodMaterial) {
     const postRadius = 0.05;
 
     // Traves verticais
-    for (const z of [-goalWidth / 2, goalWidth / 2]) {
+    const posts = [-goalWidth / 2, goalWidth / 2].map((z) => {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(postRadius, postRadius, goalHeight, 16), metalMaterial);
         post.position.set(frontX, goalHeight / 2, z);
         goal.add(post);
-    }
+        return post;
+    });
 
     // Travessão
     const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(postRadius, postRadius, goalWidth, 16), metalMaterial);
@@ -276,13 +306,34 @@ function createGoal(side, metalMaterial, netMaterial, darkWoodMaterial) {
     netTop.position.set((frontX + backX) / 2, goalHeight, 0);
     goal.add(netTop);
 
-    for (const z of [-goalWidth / 2, goalWidth / 2]) {
+    const netSides = [-goalWidth / 2, goalWidth / 2].map((z) => {
         const netSide = new THREE.Mesh(new THREE.PlaneGeometry(T + goalDepth, goalHeight), netMaterial);
         netSide.position.set((frontX + backX) / 2, goalHeight / 2, z);
         goal.add(netSide);
-    }
+        return netSide;
+    });
 
+    goal.userData.parts = { posts, crossbar, floor, netBack, netTop, netSides };
     return goal;
+}
+
+export function setGoalWidth(team, width) {
+    const w = THREE.MathUtils.clamp(width, GOAL_LIMITS.min, GOAL_LIMITS.max);
+    goalWidths[team] = w;
+
+    const parts = goalParts[team];
+    if (!parts) return;
+    const scale = w / TABLE.goalWidth;
+
+    parts.posts.forEach((post, i) => { post.position.z = (i === 0 ? -1 : 1) * w / 2; });
+    parts.netSides.forEach((net, i) => { net.position.z = (i === 0 ? -1 : 1) * w / 2; });
+    parts.crossbar.scale.y = scale;
+    parts.netBack.scale.x = scale;
+    parts.netTop.scale.y = scale; 
+
+    parts.plugs.forEach((plug) => {
+        plug.position.z = plug.userData.zSide * (w / 2 + parts.plugLength / 2);
+    });
 }
 
 // ==================================================
@@ -399,6 +450,7 @@ function createRodLine(line, metalMaterial, blackPlastic) {
         maxZ: travel,
         kickTime: -1,
         spinTime: -1,
+        playerScale: { width: 1, height: 1 },
         previousRotation: 0,
         angularVelocity: 0,
         slideVelocity: 0,

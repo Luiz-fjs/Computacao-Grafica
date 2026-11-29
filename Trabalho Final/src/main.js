@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { createTable, TABLE } from "./table.js";
+import { createTable, TABLE, goalWidths, setGoalWidth } from "./table.js";
 import { createBalls, createBallStand, BALL_TYPES } from "./balls.js";
 import {
     createRoom, createLights, toggleLight, updateEnvironmentReflection, LAMP_LAYER,
@@ -14,6 +14,7 @@ import { setRetroMode } from "./player.js";
 import * as scoreboard from "./scoreboard.js";
 import {
     createStaminaBars, setStaminaSides, setStaminaDisabled, regenerateStamina, trySpendStamina, resetStamina,
+    setInfiniteStamina, setTeamEffectChips,
 } from "./stamina.js";
 
 // ==================================================
@@ -77,7 +78,7 @@ function placeBalls() {
 // em syncPowerUpEffects, mais abaixo)
 const powerUps = createPowerUpSystem({
     scene,
-    onPickup: (type) => scoreboard.showBanner(POWER_UP_TYPES[type].title, { pop: true, duration: 1.2 }),
+    onPickup: showPowerUpBanner,
 });
 
 // Eixos e grade para conferir posições/escalas (tecla G)
@@ -386,7 +387,53 @@ function startHalf(half) {
 // --------------------------------------------------
 
 const RETRO_PIXEL_RATIO = 0.4; // 2D: imagem em ~2/5 da resolução, ampliada sem suavizar
-const appliedEffects = { blackout: false, view2d: false };
+const appliedEffects = {
+    blackout: false,
+    view2d: false,
+    infiniteStamina: { red: false, blue: false },
+};
+const SHRUNK_GOAL_SCALE = 0.6; // gol menor (verde): 60% da largura
+const GROWN_GOAL_SCALE = 1.5; // gol maior (vermelho): 150% da largura
+const SMALL_PLAYER_SCALE = { width: 0.55, height: 0.88 }; // Bonecos menores (vermelho): mais finos e um pouco mais baixos.
+const PLAYER_RESIZE_RATE = 8;
+const GOAL_RESIZE_RATE = 6;
+
+function updatePlayerScales(dt) {
+    const t = 1 - Math.exp(-PLAYER_RESIZE_RATE * dt);
+    for (const line of rodLines) {
+        const scale = line.userData.playerScale;
+        const small = powerUps.isActive("shrinkPlayers", line.userData.team);
+        const target = small ? SMALL_PLAYER_SCALE : { width: 1, height: 1 };
+        if (scale.width === target.width && scale.height === target.height) continue;
+
+        scale.width += (target.width - scale.width) * t;
+        scale.height += (target.height - scale.height) * t;
+        if (Math.abs(target.width - scale.width) < 1e-3) scale.width = target.width;
+        if (Math.abs(target.height - scale.height) < 1e-3) scale.height = target.height;
+        line.userData.players.forEach((player) => player.scale.set(scale.width, scale.height, scale.width));
+    }
+}
+
+function showPowerUpBanner(type, team) {
+    const { title, category } = POWER_UP_TYPES[type];
+    const subtitle = category === "yellow" ? "" : TEAM_NAMES[team];
+    scoreboard.showBanner(title, { subtitle, pop: true, duration: 1.2 });
+}
+
+function updateGoalWidths(dt) {
+    const t = 1 - Math.exp(-GOAL_RESIZE_RATE * dt);
+    for (const team of ["red", "blue"]) {
+        let target = TABLE.goalWidth;
+        if (powerUps.isActive("shrinkOwnGoal", team)) target *= SHRUNK_GOAL_SCALE;
+        if (powerUps.isActive("growOwnGoal", team)) target *= GROWN_GOAL_SCALE;
+        const current = goalWidths[team];
+        if (Math.abs(target - current) < 1e-3) {
+            if (current !== target) setGoalWidth(team, target);
+            continue;
+        }
+        setGoalWidth(team, current + (target - current) * t);
+    }
+}
 
 // Power-up 2D: câmera de cima, imagem pixelada, bonecos viram blocos
 // chapados (cara de Pong) e roletão desligado
@@ -413,6 +460,15 @@ function syncPowerUpEffects() {
         setRetroView(view2dOn);
         updateHud();
     }
+
+    for (const team of ["red", "blue"]) {
+        const infiniteOn = powerUps.isActive("infiniteStamina", team);
+        if (infiniteOn !== appliedEffects.infiniteStamina[team]) {
+            appliedEffects.infiniteStamina[team] = infiniteOn;
+            setInfiniteStamina(team, infiniteOn);
+            updateHud();
+        }
+    }
 }
 
 // Fim de tempo, fim de partida e nova partida: sem item nem efeito
@@ -428,7 +484,7 @@ function debugNextPowerUp() {
     const type = powerUps.types[debugPowerUpIndex];
     debugPowerUpIndex = (debugPowerUpIndex + 1) % powerUps.types.length;
     powerUps.activate(type, "red");
-    scoreboard.showBanner(POWER_UP_TYPES[type].title, { pop: true, duration: 1.2 });
+    showPowerUpBanner(type, "red");
     syncPowerUpEffects();
 }
 
@@ -716,16 +772,19 @@ function updateRods(dt) {
 const hudPanel = document.getElementById("hud");
 const hud = document.getElementById("hud-status");
 
-// Efeitos amarelos (valem para os dois times) logo abaixo do placar
 const effectChips = document.getElementById("effects");
 
+function effectChip(effect) {
+    const type = POWER_UP_TYPES[effect.type];
+    return `<span class="effect-chip ${type.category}">${type.title.replace("!", "")} ${Math.ceil(effect.timeLeft)}s</span>`;
+}
+
 function renderEffectChips() {
-    effectChips.innerHTML = powerUps.activeEffects()
-        .map((effect) => {
-            const type = POWER_UP_TYPES[effect.type];
-            return `<span class="effect-chip ${type.category}">${type.title.replace("!", "")} ${Math.ceil(effect.timeLeft)}s</span>`;
-        })
-        .join("");
+    const effects = powerUps.activeEffects();
+    effectChips.innerHTML = effects.filter((effect) => !effect.team).map(effectChip).join("");
+    for (const team of ["red", "blue"]) {
+        setTeamEffectChips(team, effects.filter((effect) => effect.team === team).map(effectChip).join(""));
+    }
 }
 
 function updateHud() {
@@ -826,6 +885,8 @@ function animate() {
         lastTeam: touchState.lastTeam,
     });
     syncPowerUpEffects();
+    updateGoalWidths(dt);
+    updatePlayerScales(dt);
     updateBlackout(scene, lights, dt);
 
     updateCamera(dt);
