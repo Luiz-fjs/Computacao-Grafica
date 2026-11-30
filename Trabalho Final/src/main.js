@@ -672,8 +672,6 @@ const CONTROLS = {
     blue: { up: "arrowup", down: "arrowdown", kick: "j", spin: "k" },
 };
 
-// Roletão: a haste dá voltas completas para frente, rápido no começo e
-// desacelerando até parar na posição de repouso (múltiplo de 2π)
 const SPIN = {
     turns: 3,
     duration: 0.9, // segundos
@@ -716,7 +714,6 @@ window.addEventListener("keydown", (event) => {
         if (key === CONTROLS.blue.spin && !event.repeat) spin("blue");
     }
 
-    // Teclas 1–6: liga/desliga cada fonte de luz
     const lightIndex = Number(key) - 1;
     if (lightIndex >= 0 && lightIndex < lights.switchable.length) {
         toggleLight(lights.switchable[lightIndex]);
@@ -724,7 +721,6 @@ window.addEventListener("keydown", (event) => {
         updateHud();
     }
 
-    // Teclas de depuração (U e G funcionam até durante o giro da câmera)
     if (key === "u") {
         toggleUvChecker();
         updateHud();
@@ -734,8 +730,7 @@ window.addEventListener("keydown", (event) => {
     if (key === "r") newMatch();
     if (match.phase !== "playing") return;
     if (key === "p") debugNextPowerUp();
-    if (key === "o") powerUps.spawn(); // depuração: sorteia um item no campo agora
-    // Depuração: pula para os últimos segundos do tempo atual
+    if (key === "o") powerUps.spawn();
     if (key === "t") match.clock = Math.min(match.clock, FINAL_SECONDS + 2);
     if (key === "b") {
         activeBallIndex = (activeBallIndex + 1) % ballOrder.length;
@@ -911,7 +906,7 @@ setCameraPose("firstHalf", true);
 scoreboard.setTeamNames(TEAM_NAMES);
 updateScoreCounters();
 startHalf(1);
-startCountdown(); // 3, 2, 1 e saída de bola com lado sorteado
+startCountdown();
 animate();
 
 // ==================================================

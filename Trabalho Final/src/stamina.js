@@ -2,7 +2,6 @@
 // STAMINA (barra do roletão)
 // Cada time tem 3 divisões. Cada roletão gasta uma divisão inteira, e as
 // divisões recarregam em sequência: uma divisão vazia leva 10 s para encher.
-// O valor é contínuo (0..3) para a barra mostrar o enchimento gradual.
 // ==================================================
 
 export const STAMINA = {

@@ -122,7 +122,7 @@
             border-radius: 10px;
             background: rgba(10, 10, 14, 0.6);
             color: #f2f2f2;
-            font-size: 13px;
+            font-size: 24px;
             font-weight: 600;
             pointer-events: none;
             user-select: none;
@@ -142,18 +142,16 @@
             font-size: 11px;
         }
         .stamina-segments { display: flex; gap: 5px; }
-        /* Lado direito espelhado: a barra enche da borda da tela para dentro */
         .stamina-bar[data-side="right"] .stamina-segments { flex-direction: row-reverse; }
         .stamina-bar[data-side="right"] .stamina-fill { margin-left: auto; }
         .stamina-segment {
-            width: 54px;
-            height: 14px;
+            width: 88px;
+            height: 20px;
             border: 2px solid rgba(255, 255, 255, 0.55);
             border-radius: 4px;
             background: rgba(255, 255, 255, 0.08);
             overflow: hidden;
         }
-        /* Enchendo: cor do time apagada; cheia: cor viva com brilho */
         .stamina-fill {
             height: 100%;
             width: 0;
@@ -242,7 +240,7 @@
         <div class="hint"></div>
     </div>
 
-    <div id="hud">
+    <div id="hud" hidden>
         <h1>Totóbolim</h1>
         <div id="hud-status"></div>
         <div class="keys">
